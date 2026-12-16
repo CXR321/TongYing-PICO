@@ -2,6 +2,8 @@
 
 # 同映 · PICO 双人影院
 
+**作者邮箱** [395004472@qq.com](mailto:395004472@qq.com)
+
 和远方的朋友坐在同一片湖畔看电影。只需房主准备一份视频，两个人都能暂停、拖动进度，也可以各自调整曲幕、灯光和弹幕。
 
 **[下载同映 0.5.0 预览版 APK（约 40 MB）](https://github.com/CXR321/TongYing-PICO/releases/download/v0.5.0/TongYing-0.5.0-PICO.apk)**　·　[版本说明与 SHA-256](https://github.com/CXR321/TongYing-PICO/releases/tag/v0.5.0)
