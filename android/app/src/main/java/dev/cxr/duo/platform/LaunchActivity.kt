@@ -9,6 +9,24 @@ class LaunchActivity : SpatialLaunchActivity() {
         if(uri?.scheme=="content")picked?.invoke(uri)
     }
     fun chooseVideo(){file.launch(arrayOf("video/*"))}
+    private val shelf=registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()){result->
+        val uri=result.data?.data
+        if(result.resultCode==RESULT_OK && uri!=null && uri.scheme=="content" &&
+            uri.authority=="dev.cxr.banying.progress" &&
+            (uri.path?.matches(Regex("/(videos/[0-9]+|stream/[a-f0-9-]{36}/[0-9]+)"))==true)){
+            picked?.invoke(uri)
+        }
+    }
+    fun hasShelf()=runCatching {
+        val pkg="dev.cxr.banying"
+        val pm=packageManager
+        checkSelfPermission("dev.cxr.banying.PROGRESS")==android.content.pm.PackageManager.PERMISSION_GRANTED &&
+            pm.checkSignatures(packageName,pkg)==android.content.pm.PackageManager.SIGNATURE_MATCH &&
+            pm.getActivityInfo(android.content.ComponentName(pkg,"$pkg.Shelf\$Pick"),0).enabled
+    }.getOrDefault(false)
+    fun chooseShelf(){
+        shelf.launch(android.content.Intent().setClassName("dev.cxr.banying","dev.cxr.banying.Shelf\$Pick"))
+    }
     var onLeave: (() -> Unit)? = null
     var onReturn:(()->Unit)?=null
     fun toggleMic(){

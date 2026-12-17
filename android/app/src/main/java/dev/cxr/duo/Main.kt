@@ -109,10 +109,15 @@ fun Cinema() {
     var timeline by remember(current){mutableStateOf<Timeline?>(null)}
     var dmLabel by remember(current){mutableStateOf("")}
     val title=connection+"  ·  "+if(timeline!=null)"弹幕 ${timeline?.count} 条" else dmLabel
-    val browsing=playlist && room.host
+    var canPick by remember{mutableStateOf(room.host || room.guestEnabled)}
+    var shelfAvailable by remember{mutableStateOf(false)}
+    val browsing=playlist && canPick
     val empty=current==null
     LaunchedEffect(browsing){
-        if(browsing)items=withContext(Dispatchers.IO){library(host.contentResolver)}
+        if(browsing){
+            shelfAvailable=host.hasShelf()
+            items=withContext(Dispatchers.IO){library(host.contentResolver)}
+        }
     }
     LaunchedEffect(current){
         val f=current ?: return@LaunchedEffect
@@ -275,11 +280,11 @@ fun Cinema() {
     }
     var opening by remember{mutableStateOf(false)}
     fun publish(uri:Uri){
-        if(!room.host || opening || room.closed)return
-        opening=true;status="正在打开影片…"
+        if(!canPick || opening || room.closed)return
+        opening=true;status=if(uri.isShelfStream())"正在连接番映电脑端，读取影片与弹幕…" else "正在打开影片…"
         scope.launch{
             try{withContext(Dispatchers.IO){room.publish(uri)}}
-            catch(e:Exception){Log.e("DuoCinema","selection",e);status="无法读取影片，请重新选择"}
+            catch(e:Exception){Log.e("DuoCinema","selection",e);status=if(uri.isShelfStream())"无法读取电脑影片，请检查番映服务或改选头显文件" else "无法读取影片，请重新选择"}
             finally{opening=false}
         }
     }
@@ -292,8 +297,9 @@ fun Cinema() {
             "back" -> seek(position-10000)
             "forward" -> seek(position+10000)
             "settings" -> {settings=!settings;playlist=false}
-            "list" -> if(room.host){sync.command("P 0");playlist=!playlist || empty;settings=false}
-            "open" -> if(room.host)runCatching{host.chooseVideo()}.onFailure{status="无法打开文件选择器"}
+            "list" -> if(canPick){sync.command("P 0");playlist=!playlist;settings=false}
+            "shelf" -> if(canPick && !opening)runCatching{host.chooseShelf()}.onFailure{status="无法打开媒体库，请安装同签名番映 2.2 或改用头显文件"}
+            "open" -> if(canPick && !opening)runCatching{host.chooseVideo()}.onFailure{status="无法打开文件选择器"}
             "dm" -> {dmOn=!dmOn;prefs.edit().putBoolean("dm",dmOn).apply()}
             "retry" -> {current=null;sync.unload(false)}
             "pickFirst" -> if(items.isNotEmpty())publish(items.first().uri)
@@ -358,7 +364,7 @@ fun Cinema() {
         val f=current ?: return@LaunchedEffect
         try {
             val surface=checkNotNull(tex.acquireSurface()).also{playbackSurface=it}
-            stream=if(room.host)null else RemoteMovie(room,f)
+            stream=if(f.uri!=null)null else RemoteMovie(room,f)
             mp.open(surface,f.uri,stream,prepared={w,h->
                 if(w>0 && h>0){
                     aspect=w.toFloat()/h
@@ -373,12 +379,13 @@ fun Cinema() {
                 visible=true
             },failed={e->
                 Log.e("DuoCinema","decode",e)
-                sync.error();ready=false;playing=false;visible=true;status=room.failure.ifBlank{"播放失败，请重试或更换影片"}
+                sync.error();ready=false;playing=false;visible=true;status=room.failure.ifBlank{if(f.uri?.isShelfStream()==true)"电脑串流失败，请检查番映连接后重试" else "播放失败，请重试或更换影片"}
             })
         } catch(e:Exception) { Log.e("DuoCinema","open",e);sync.error();visible=true;status="打开失败，请重试或更换影片" }
     }
     LaunchedEffect(sync) {
         while(isActive){
+            canPick=room.host || room.guestEnabled
             val next=room.film
             if(next!=null && next!==current && !room.closed){
                 sync.reset(next.id)
@@ -389,12 +396,16 @@ fun Cinema() {
                 current=next
             }
             sync.tick()
+            if(!room.host && canPick && current==null && status=="已连接，等待房主选片")status="双方均可选片 · 点选片分享自己的视频"
             mic=room.mic
             if(ready){position=mp.currentPosition;val was=playing;playing=mp.isPlaying;if(was && !playing)visible=true}
             connection=when{
                 room.closed -> room.failure
                 sync.peerError -> "对方播放失败，请更换影片"
                 sync.waiting -> "等待双方就绪"
+                current?.uri?.isShelfStream()==true -> "我的电脑串流"
+                current!=null && current?.uri==null -> if(room.host)"访客供片" else "房主供片"
+                current!=null -> "我的头显供片"
                 room.host -> "房主"
                 else -> "访客"
             }+if(mic){if(room.speaking)" · 麦克风开" else " · 语音连接中"}else ""
@@ -444,9 +455,9 @@ fun Cinema() {
         }finally{pinch.clear()}
     },attachments={
         AttachmentPanel("remote") {
-            if(browsing && !room.closed) LibraryPanel(items,empty,status,mic,{action(it)},{publish(it.uri)})
+            if(browsing && !room.closed) LibraryPanel(items,shelfAvailable,status,mic,{action(it)},{publish(it.uri)})
             else Deck(title,visible,playing,position,duration,if(countdown>0) "看向前方，$countdown 秒后居中" else status,
-                size,curve,headSeconds,showFriend,mic,settings,room.host,environment,dmOn,timeline!=null,!ready && !empty && status.contains("失败"),{action(it)},{seek((it*duration).toInt())})
+                size,curve,headSeconds,showFriend,mic,settings,canPick,environment,dmOn,timeline!=null,!ready && !empty && status.contains("失败"),{action(it)},{seek((it*duration).toInt())})
         }
     }, initial={ scene, panels ->
         spatial=scene

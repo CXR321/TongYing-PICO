@@ -32,7 +32,7 @@ private fun time(ms:Int) = "%02d:%02d".format(ms/60000,ms/1000%60)
     }
 }
 @Composable fun Deck(title:String, visible:Boolean, playing:Boolean, position:Int, duration:Int, message:String,
-    fov:Int, curve:Int, headSeconds:Int, showFriend:Boolean, mic:Boolean, settings:Boolean, host:Boolean,environment:Int,dmOn:Boolean,hasDm:Boolean,retry:Boolean,
+    fov:Int, curve:Int, headSeconds:Int, showFriend:Boolean, mic:Boolean, settings:Boolean, canPick:Boolean,environment:Int,dmOn:Boolean,hasDm:Boolean,retry:Boolean,
     act:(String)->Unit, seek:(Float)->Unit){
     var drag by remember { mutableStateOf<Float?>(null) }
     val frac=(drag ?: (position.toFloat()/duration.coerceAtLeast(1))).coerceIn(0f,1f)
@@ -80,7 +80,7 @@ private fun time(ms:Int) = "%02d:%02d".format(ms/60000,ms/1000%60)
                 Pill("+10 秒"){act("forward")}
                 Pill(if(mic)"关麦" else "开麦",mic){act("mic")}
                 Pill("居中"){act("center")}
-                if(host)Pill("选片"){act("list")}
+                if(canPick)Pill("选片"){act("list")}
                 if(hasDm)Pill("弹",dmOn){act("dm")}
                 if(retry)Pill("重试"){act("retry")}
                 Pill("银幕",settings){act("settings")}
@@ -105,21 +105,23 @@ private fun time(ms:Int) = "%02d:%02d".format(ms/60000,ms/1000%60)
     }
 }
 
-@Composable fun LibraryPanel(items:List<LocalFilm>,empty:Boolean,status:String,mic:Boolean,
+@Composable fun LibraryPanel(items:List<LocalFilm>,shelfAvailable:Boolean,status:String,mic:Boolean,
     act:(String)->Unit,pick:(LocalFilm)->Unit){
     var page by remember(items){mutableIntStateOf(0)}
     Column(Modifier.width(890.dp).clip(RoundedCornerShape(40.dp)).background(Color(0xf0142030)).padding(24.dp)){
         Row(verticalAlignment=Alignment.CenterVertically){
-            Label("同映   /   已连接",mint,22,Modifier.weight(1f))
+            Label("同映   /   快速选片",mint,21,Modifier.weight(1f))
             Pill(if(mic)"关麦" else "开麦",mic){act("mic")}
-            Pill("头显文件",true){act("open")}
-            if(!empty)Pill("返回"){act("list")}
+            Pill("头显文件",!shelfAvailable){act("open")}
+            if(shelfAvailable)Pill("番映媒体库",true){act("shelf")}
+            Pill("返回"){act("list")}
             Pill("退出"){act("exit")}
         }
         Label(if(status.contains("失败") || status.startsWith("无法") || status.startsWith("正在"))status
-            else "选片后双方自动播放。番映原片可附带缓存弹幕，双方独立开关。",pale,17)
+            else "选中后双方从头播放 · 仅分享所选影片和匹配的弹幕",pale,17)
         Spacer(Modifier.height(12.dp))
-        if(items.isEmpty())Label("没有找到番映影片，请点「头显文件」选择本机视频。")
+        if(!shelfAvailable)Label("点「头显文件」选择本机视频，无需安装番映。",mint,18)
+        else if(items.isEmpty())Label("可从「番映媒体库」串流，或点「头显文件」打开视频。")
         items.drop(page*4).take(4).forEach{item->
             Box(Modifier.fillMaxWidth().padding(vertical=3.dp).clip(RoundedCornerShape(16.dp))
                 .background(Color(0x14ffffff)).clickable{pick(item)}.padding(13.dp)){

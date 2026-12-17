@@ -13,6 +13,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 import javax.net.ssl.*
 import kotlin.concurrent.thread
 
+fun Uri.isShelfStream()=authority=="dev.cxr.banying.progress" && pathSegments.firstOrNull()=="stream"
 class Room(val context:Context,val host:Boolean=false):Closeable {
     companion object { @Volatile var active:Room?=null }
     @Volatile var film:Film?=null
@@ -38,19 +39,72 @@ class Room(val context:Context,val host:Boolean=false):Closeable {
     @Volatile private var ticket=""
     private fun open(uri:Uri)=android.os.ParcelFileDescriptor.AutoCloseInputStream(
         context.contentResolver.openFileDescriptor(uri,"r") ?: error("无法读取影片"))
+    @Volatile var guestEnabled=false
+        private set
+    @Volatile private var reverse:Pipe?=null
+    private val selection=Any()
+    @Volatile private var pending:Film?=null
+    // A guest always makes the TLS connection, even when supplying the movie.
+    // WebRTC reserves a separate SCTP stream so in-flight reads can drain.
+    private fun ensureReverse(){
+        val peer=rtc
+        if(peer!=null){
+            repeat(50){if(peer.reverseReady())return;Thread.sleep(100)}
+            error("reverse not ready")
+        }
+        if(reverse?.closed==false)return
+        val p=dial("guestMovie")
+        reverse=p
+        thread(name="DuoGuestServe"){runCatching{p.use{serve(it)}}}
+    }
     fun publish(uri:Uri){
-        check(host && connected)
-        val size=open(uri).use{it.channel.size().also{n->require(n>0)}}
+        check((host || guestEnabled) && connected)
+        val base=film?.id ?: 0
+        val size=open(uri).use{
+            val bytes=it.channel.size()
+            require(bytes>0)
+            // Do not replace a working film until the PC has served real bytes.
+            if(uri.isShelfStream())require(bytes==uri.lastPathSegment?.toLongOrNull() && it.read()>=0)
+            bytes
+        }
         val cr=context.contentResolver
-        val key=commentKey(videoName(cr,uri))
+        val key=if(uri.isShelfStream())uri.pathSegments[1].take(8) else commentKey(videoName(cr,uri))
+        if(uri.isShelfStream() && key!=null)dev.cxr.arc.syncComments(cr,key,false)
         val dm=key?.let{runCatching{
             cr.openInputStream(Uri.parse("content://dev.cxr.banying.progress/dm/$key"))?.use{it.readNBytes(8388609)}
         }.onFailure{Log.w("Duo","comments unavailable",it)}.getOrNull()?.takeIf{it.size in 1..8388608}}
-        val f=Film((film?.id ?: 0)+1,size,dm?.size ?: 0,uri,dm)
-        film=f
-        send("F ${f.id} $size ${f.dmSize}")
+        check(connected && !closed)
+        if(!host)ensureReverse()
+        synchronized(selection){
+            check(!closed && base==(film?.id ?: 0) && pending==null)
+            val f=Film(base+1,size,dm?.size ?: 0,uri,dm)
+            if(host){
+                film=f
+                send("F ${f.id} $size ${f.dmSize}")
+            }else{
+                pending=f
+                send("G ${f.id} $size ${f.dmSize}")
+            }
+        }
     }
-    private fun announce(s:String){
+    // Only the host allocates generations. A competing F supersedes a stale G.
+    private fun acceptGuest(s:String)=synchronized(selection){
+        val a=s.split(' ')
+        val id=a[1].toInt()
+        if(id!=(film?.id ?: 0)+1)return@synchronized
+        val f=Film(id,a[2].toLong(),a[3].toInt())
+        require(f.size>0 && f.dmSize in 0..8388608 && media!=null)
+        send("J $id")
+        film=f
+    }
+    private fun confirmGuest(s:String)=synchronized(selection){
+        val f=checkNotNull(pending)
+        require(s=="J ${f.id}")
+        film=f
+        pending=null
+    }
+    private fun announce(s:String)=synchronized(selection){
+        pending=null
         val a=s.split(' ')
         val next=Film(a[1].toInt(),a[2].toLong(),a[3].toInt())
         require(next.id>(film?.id ?: 0) && next.size>0 && next.dmSize in 0..8388608)
@@ -92,6 +146,13 @@ class Room(val context:Context,val host:Boolean=false):Closeable {
             }finally{if(!closed)fail("访客已离开")}
         }else if(connected && ticket.isNotBlank() && auth==ticket){
             when(kind){
+                "guestMovie" -> {
+                    s.soTimeout=12000
+                    media?.close()
+                    media=p
+                    p.write("ok")
+                    while(!closed && !p.closed)Thread.sleep(500)
+                }
                 "movie" -> {
                     s.soTimeout=120000
                     p.write("ok")
@@ -130,6 +191,7 @@ class Room(val context:Context,val host:Boolean=false):Closeable {
                 require(response.startsWith("TY5|"))
                 ticket=response.substringAfter("|")
             }else require(response=="ok")
+            if(kind=="guestMovie")s.soTimeout=0
             sockets.removeIf { it.isClosed }
             return p
         }catch(e:Exception){sockets.remove(s);s.close();throw e}
@@ -143,8 +205,9 @@ class Room(val context:Context,val host:Boolean=false):Closeable {
                 val gen=p.input.readInt()
                 val offset=p.input.readLong()
                 val length=p.input.readInt()
-                val f=film
-                if(f==null || gen!=f.id){p.output.writeInt(0);p.output.flush();continue}
+                // Media requests can arrive before J on the independent control stream.
+                val f=film?.takeIf{it.id==gen} ?: pending?.takeIf{it.id==gen}
+                if(f?.uri==null){p.output.writeInt(0);p.output.flush();continue}
                 if(offset==-1L){
                     require(length==f.dmSize && length>0)
                     p.output.writeInt(length);p.output.write(checkNotNull(f.comments))
@@ -181,7 +244,7 @@ class Room(val context:Context,val host:Boolean=false):Closeable {
         for(i in 0..1){
             if(closed || f!==film)throw IOException("影片已切换")
             try{
-                val p=media ?: dial("movie").also{media=it}
+                val p=media ?: if(host)throw IOException("访客片源已断开") else dial("movie").also{media=it}
                 fetchingSince=elapsedRealtime()
                 p.output.writeInt(f.id);p.output.writeLong(offset);p.output.writeInt(n);p.output.flush()
                 if(p.input.readInt()!=n)throw IOException("片源已失效")
@@ -203,9 +266,10 @@ class Room(val context:Context,val host:Boolean=false):Closeable {
         val peer=checkNotNull(rtc)
         if(answer!=null)peer.answer(answer)
         val lanes=peer.waitOpen()
-        if(host)thread(name="DuoRtcServe"){
-            runCatching{serve(lanes[1])}.onFailure{if(!closed)fail("影片通道中断")}
-        } else media=lanes[1]
+        media=lanes[if(host)3 else 1]
+        thread(name="DuoRtcServe"){
+            runCatching{serve(lanes[if(host)1 else 3])}.onFailure{if(!closed)fail("影片通道中断")}
+        }
         thread(name="DuoRtcVoice"){voice(lanes[2])}
         thread(name="DuoRtcControl"){control(lanes[0])}
     }
@@ -225,6 +289,7 @@ class Room(val context:Context,val host:Boolean=false):Closeable {
     private fun control(p:Pipe){
         if(closed)return
         lastPacket=elapsedRealtime();connected=true
+        if(host)send("V guestMovie")
         thread(name="DuoWriter"){
             try{
                 var ping=0L
@@ -245,6 +310,9 @@ class Room(val context:Context,val host:Boolean=false):Closeable {
                 val s=p.input.readUTF()
                 lastPacket=elapsedRealtime()
                 when(s.first()){
+                    'V' -> if(!host && s=="V guestMovie")guestEnabled=true
+                    'G' -> if(host && s.length<64)acceptGuest(s)
+                    'J' -> if(!host)confirmGuest(s)
                     'H' -> if(s.length<=32)friendAim=PeerAim.parse(s,film?.id,lastPacket)
                     'F' -> if(!host)announce(s)
                     '?'->send("!"+s.drop(1))

@@ -10,7 +10,8 @@ import {PassThrough} from 'node:stream'
 import assert from 'node:assert/strict'
 const [host,localAddress]=process.argv.slice(2)
 const pointing=host==='point'
-const short=host==='short'||pointing
+const shelf=host==='shelf'
+const short=host==='short'||pointing||shelf
 const rtc=host==='rtc'||short
 import {pbkdf2Sync,createCipheriv,createDecipheriv,randomBytes} from 'node:crypto'
 function signaling(digits){
@@ -35,11 +36,11 @@ function signaling(digits){
 }
 assert(rtc||host&&localAddress)
 if(short)execFileSync('adb',['shell','run-as','dev.cxr.duo','rm','-f','files/v5offer'])
-const child=spawn('adb',['shell','am','instrument','-w','-e','mode',pointing?'externalPoint':short?'externalShort':rtc?'externalRtc':'external','dev.cxr.duo/.Probe'])
+const child=spawn('adb',['shell','am','instrument','-w','-e','mode',shelf?'externalShelf':pointing?'externalPoint':short?'externalShort':rtc?'externalRtc':'external','dev.cxr.duo/.Probe'])
 let report=''
 child.stdout.on('data',b=>{report+=b})
 const exited=once(child,'exit')
-const until=async f=>{for(let n=0;n<300;n++){if(f())return;await sleep(100)}throw Error('timeout '+report)}
+const until=async f=>{for(let n=0;n<(shelf?1250:300);n++){if(f())return;await sleep(100)}throw Error('timeout '+report)}
 let code
 for(let i=0;i<55&&!code;i++){
   await sleep(500)
@@ -127,7 +128,7 @@ try{
   const start=performance.now()
   for(let i=0;i<24;i++){
     const chunk=await range(i*262144,262144)
-    if(i===0)assert.equal(chunk.toString('ascii',4,8),'ftyp')
+    if(i===0)assert(chunk.toString('ascii',4,8)==='ftyp'||chunk.readUInt32BE()===0x1a45dfa3)
   }
   console.log('6 MiB', (6*1048576*8/(performance.now()-start)/1000).toFixed(1),'Mbps')
   if(process.env.FFMPEG){
@@ -170,6 +171,7 @@ try{
   console.log('pause+seek',latest[2])
   ctl.write('1:P 1');await until(()=>latest[2]>14000)
   console.log('resumed',latest[2])
+  if(shelf && process.env.SHELF_MS)await sleep(Number(process.env.SHELF_MS))
   if(pointing){
     console.log('pointing started')
     const tick=setInterval(()=>{

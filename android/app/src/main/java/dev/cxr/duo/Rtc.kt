@@ -117,7 +117,7 @@ class Rtc(ctx:Context):Closeable{
     private val pc=checkNotNull(factory(ctx).createPeerConnection(PeerConnection.RTCConfiguration(
         listOf("stun:stun.cloudflare.com:3478","stun:stun.l.google.com:19302").map{PeerConnection.IceServer.builder(it).createIceServer()}
     ),observer))
-    private val lanes=listOf("control","media","voice").mapIndexed{i,name->
+    private val lanes=listOf("control","media","voice","guestMovie").mapIndexed{i,name->
         Lane(pc.createDataChannel(name,DataChannel.Init().apply{negotiated=true;id=i*2}))
     }
     private fun operation(f:(SdpObserver)->Unit):SessionDescription?{
@@ -147,10 +147,11 @@ class Rtc(ctx:Context):Closeable{
         check(!done.get())
         operation{pc.setRemoteDescription(it,unpack(code,false))}
     }
+    fun reverseReady()=lanes[3].opened && !lanes[3].stopped
     fun waitOpen():List<Pipe>{
         repeat(900){
-            check(!done.get() && !failed && lanes.none{it.stopped})
-            if(lanes.all{it.opened})return lanes.map{it.pipe}
+            check(!done.get() && !failed && lanes.take(3).none{it.stopped})
+            if(lanes.take(3).all{it.opened})return lanes.map{it.pipe}
             Thread.sleep(100)
         }
         throw IOException("直连超时")

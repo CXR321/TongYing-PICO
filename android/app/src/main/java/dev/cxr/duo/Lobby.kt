@@ -52,7 +52,7 @@ class Lobby:Activity(){
         waitingFor=null
         panel.removeAllViews()
         panel.addView(label("同映    /    双人影院",28,0xffffffff.toInt()))
-        panel.addView(label("两人使用同映 0.6，连上后由房主选片。麦克风默认关闭。",16))
+        panel.addView(label("双方使用同映 0.10.0 即可各自选片，没装番映也能选头显文件。",16))
         row().addView(button("创建房间",true){short(null)})
         panel.addView(label("创建后会显示 8 位房间码，私发给朋友即可。房间码有效期 3 分钟。",16))
         panel.addView(label("加入朋友的房间",21,0xffffffff.toInt()))
@@ -191,7 +191,7 @@ class Lobby:Activity(){
                 }
             }catch(e:Exception){
                 r.close()
-                runOnUiThread{busy=false;status.text=if(info==null)"建房失败，请重新选择本地 MP4" else "未能连接。请确认房主还在等待，或让房主在「换个连接方式」里复制另一条邀请。"}
+                runOnUiThread{busy=false;status.text=if(info==null)"建房失败，请检查网络并重试" else "未能连接。请确认房主还在等待，或让房主在「换个连接方式」里复制另一条邀请。"}
                 android.util.Log.w("Duo","connection failed",e)
             }
         }

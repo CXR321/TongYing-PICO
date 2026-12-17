@@ -26,6 +26,7 @@ class Probe:Instrumentation(){
         var ok=false
         val a=Room(targetContext,true)
         val b=Room(targetContext)
+        var screen:android.media.ImageReader?=null
         val x=MediaPlayer()
         val y=MediaPlayer()
         val file=File(targetContext.filesDir,"v5offer")
@@ -59,10 +60,13 @@ class Probe:Instrumentation(){
             val video=list.firstOrNull{item->
                 val key=commentKey(item.title)?:return@firstOrNull false
                 runCatching{targetContext.contentResolver.openInputStream(android.net.Uri.parse("content://dev.cxr.banying.progress/dm/$key"))?.use{it.read()>=0}==true}.getOrDefault(false)
-            }?:list.first{commentKey(it.title)!=null}
+            }?:list.firstOrNull{commentKey(it.title)!=null} ?: run {
+                check(mode=="reverseFile")
+                LocalFilm(android.net.Uri.EMPTY,"")
+            }
             val stage=mode=="stage" || mode=="shortGuest"
             val external=mode.startsWith("external")
-            val rtc=mode=="rtc" || mode=="externalRtc"
+            val rtc=mode=="reverseRtc" || mode=="rtc" || mode=="externalRtc"
             if(mode=="ui" || mode=="short"){
                 val lobby=startActivitySync(Intent(targetContext,Lobby::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) as Lobby
                 runOnMainSync{
@@ -121,7 +125,7 @@ class Probe:Instrumentation(){
                 check(y.currentPosition>1000 && !active.closed)
                 ok=true;return
             }
-            if(mode=="externalShort" || mode=="externalPoint"){
+            if(mode=="externalShort" || mode=="externalPoint" || mode=="externalShelf"){
                 file.delete()
                 a.attachRtc(ShortRoom(ShortRoom.generate()).host(a){file.writeText(it)})
             }else if(rtc){
@@ -157,12 +161,57 @@ class Probe:Instrumentation(){
             await(350){a.connected}
             check(a.film==null)
             note("paired without film")
+            if(mode.startsWith("reverse")){
+                await{b.guestEnabled}
+                Room.active=b
+                targetContext.startActivity(Intent(targetContext,LaunchActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                await{LaunchActivity.current?.command!=null}
+                fun cmd(s:String)=runOnMainSync{LaunchActivity.current?.command?.invoke(s)}
+                Thread.sleep(1000)
+                cmd("list")
+                Thread.sleep(1200)
+                if(mode=="reverseFile")cmd("open") else if(mode=="reverseShelf")cmd("shelf") else cmd("pickFirst")
+                await(900){a.film!=null}
+                val first=a.film!!
+                check(first.uri==null)
+                note("guest selected, host comments="+loadTimeline(a,first)?.count)
+                if(mode=="reverseFile"){
+                    // A video-only MediaPlayer needs a video output to drive its clock.
+                    screen=android.media.ImageReader.newInstance(640,360,android.graphics.ImageFormat.PRIVATE,3)
+                    screen.setOnImageAvailableListener({it.acquireLatestImage()?.close()}, android.os.Handler(android.os.Looper.getMainLooper()))
+                    x.setSurface(screen.surface)
+                    note("Shelf accessible="+LaunchActivity.current?.hasShelf())
+                }
+                x.setDataSource(RemoteMovie(a,first));x.setVolume(0f,0f);x.prepare()
+                val h=Sync(a,x);h.reset(1);h.loaded()
+                fun step(n:Int){repeat(n){h.tick();Thread.sleep(80)}}
+                step(70);check(x.currentPosition>1000)
+                note("host decoded "+x.videoWidth+"x"+x.videoHeight)
+                cmd("play");step(14);check(!x.isPlaying)
+                h.command("S 12500");step(20);check(kotlin.math.abs(x.currentPosition-12500)<400)
+                cmd("play");step(22);check(x.currentPosition>13000)
+                note("guest pause, host seek, guest resume OK")
+                if(mode=="reverseFile"){ok=true;return}
+                a.publish(video.uri);await{b.film?.id==2}
+                x.reset();x.setDataSource(targetContext,video.uri);x.prepare()
+                h.reset(2);h.loaded();step(55);check(x.currentPosition>1000)
+                note("host took over")
+                b.publish(video.uri);await{a.film?.id==3}
+                x.reset();x.setDataSource(RemoteMovie(a,a.film!!));x.prepare()
+                h.reset(3);h.loaded();step(52);check(x.currentPosition>1000)
+                note("guest took over again, voice frames="+a.voicePackets)
+                ok=true;return
+            }
             if(external){
                 Room.active=a
                 targetContext.startActivity(Intent(targetContext,LaunchActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                 await{LaunchActivity.current?.command!=null}
                 Thread.sleep(1200)
-                a.publish(video.uri)
+                if(mode=="externalShelf"){
+                    runOnMainSync{LaunchActivity.current?.command?.invoke("shelf")}
+                    await(1200){a.film!=null}
+                    note("PC stream="+a.film?.uri?.isShelfStream())
+                }else a.publish(video.uri)
                 await{a.film!=null}
                 note("host UI published "+a.film!!.size+" comments "+a.film!!.dmSize)
                 if(mode=="externalPoint"){
@@ -229,7 +278,7 @@ class Probe:Instrumentation(){
         finally{
             runOnMainSync{LaunchActivity.current?.finish()}
             Thread.sleep(350)
-            x.release();y.release();a.close();b.close();file.delete();answer.delete()
+            x.release();screen?.close();y.release();a.close();b.close();file.delete();answer.delete()
             finish(if(ok)-1 else 0,Bundle().apply{putString("result",notes.toString())})
         }
     }
