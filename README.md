@@ -4,9 +4,9 @@
 
 和远方的朋友坐在同一片湖畔看电影。只需房主准备一份视频，两个人都能暂停、拖动进度，也可以各自调整曲幕、灯光和弹幕。
 
-**[下载同映 0.6.0 预览版 APK（约 45 MB）](https://github.com/CXR321/TongYing-PICO/releases/download/v0.6.0/TongYing-0.6.0-PICO.apk)**　·　[版本说明与 SHA-256](https://github.com/CXR321/TongYing-PICO/releases/tag/v0.6.0)
+**[下载同映 0.8.0 预览版 APK（约 46 MB）](https://github.com/CXR321/TongYing-PICO/releases/download/v0.8.0/TongYing-0.8.0-PICO.apk)　·　[版本说明与校验值](https://github.com/CXR321/TongYing-PICO/releases/tag/v0.8.0)**
 
-面向 PICO Space Pro，arm64-v8a，需支持 PICO Spatial SDK 的系统。双方都请安装 0.6.0，使用数字房间码需要双方更新。仓库用于分发安装包和说明，GitHub 自动生成的 Source code 压缩包不含应用源码或 APK。
+面向 PICO Space Pro。推荐双方安装 0.8.0。0.7.0 可以接收落点。0.6.0 支持房间码，但不会显示指示。
 
 ## 第一次使用
 
@@ -14,6 +14,15 @@
 2. 房主按下表选一种方式邀请朋友。连接成功后，两台头显进入影院。
 3. 房主从番映片库选一部原片，或点「头显文件」打开本机视频。建议先试 1080p MP4。两边准备好后自动开播，访客无需提前下载。
 4. 按 A / X 播放或暂停，B / Y 重新居中，扳机唤出控制栏。房主点「选片」可换片。想说话时点「开麦」，首次需要麦克风权限。切到后台会暂停并关麦。
+
+## 一起指画面
+
+- 眼手指示使用 PICO 的系统眼手交互。在已启用眼手交互的头显中，看向银幕内想指的位置，拇指和食指捏住约 0.35 秒，保持捏合并移动手指调整落点，松开即结束。短捏唤起控制栏。单次最长 15 秒，超时可松开重捏。系统切换为手部射线时也可以捏住指示。
+- 同映只处理系统给出的交互落点，不申请原始眼动数据。看向画面但没有捏合时，不会通过眼手功能共享落点。
+- 播放或暂停时，握住左手或右手手柄的侧握键，指向画面。松开或移出银幕即停止。扳机仍用于唤起面板。
+- 也可以点「头向指示 8s」，转头让视野中心对准目标。再次唤起面板点「结束」即可提前停止。
+- 自己的落点是薄荷绿，朋友的是暖橙色。向右看能见到朋友的手部模型。想独自专注看电影时，在「银幕」里关闭「好友指示」，只影响自己的显示。
+- 两端只交换影片编号和归一化落点，不传身体、头部或手部姿态。手部模型是固定座位的示意模型。停止收到指示约 0.65 秒后清除落点。
 
 ## 怎么连接
 
@@ -41,4 +50,20 @@
 
 本应用沿用 [HelloSpace 的 MIT 许可部分](LICENSE-MIT)，使用 [WebRTC Android SDK](https://github.com/webrtc-sdk/android)（[WebRTC 许可](LICENSE-WebRTC)）。
 
-本版也使用 AndroidX Media3 和 OkHttp，均按 [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0) 授权。
+## 源码与构建
+
+[Android 工程](android)包含本版用到的影院、弹幕、曲幕资源与指示手模，可独立编译。使用 JDK 21、Android SDK 35，首次构建需要访问 Google Maven、Maven Central 和 PICO 的 Maven 仓库。
+
+```powershell
+cd android
+.\gradlew.bat assemblePreview assembleDebug lintDebug
+adb install -r app/build/outputs/apk/preview/app-preview.apk
+```
+
+macOS 或 Linux 请用 `./gradlew`。preview 使用构建机器的开发签名。自行构建的包通常无法覆盖 GitHub 预览版，也无法读取其他签名的番映私有片库，仍可用系统文件选择器。签名密钥不随源码提供。
+
+- [信令服务](signaling)提供 8 位房间码。默认客户端使用现有服务，自建请按目录内说明替换域名。局域网与手动邀请不依赖该服务。
+- [联调工具](tools)用于 Windows、Node.js 24 和已连接无线 ADB 的头显。安装 Debug 包，准备同签名番映和一部有弹幕缓存的自有影片，再在 tools 目录运行 `npm ci` 和 `node verify-v5.mjs point`。这会让电脑作为访客接收影片片段与弹幕，模拟语音和指示，仅限可信设备。完成后恢复 preview 包。
+- 手模已随工程提供。需要重新生成时在 android 目录运行 `npm ci --prefix artwork` 和 `node pointer-art.cjs`。图标生成脚本在 artwork 目录。
+
+本版使用 AndroidX Media3 和 OkHttp，均按 [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0) 授权。

@@ -1,0 +1,1 @@
+{"name":"tongying-peer","version":"0.8.0","private":true,"type":"module","engines":{"node":">=22"},"scripts":{"test":"node --check verify-v5.mjs"},"dependencies":{"@roamhq/wrtc":"^0.10.0"}}

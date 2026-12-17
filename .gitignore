@@ -1,0 +1,16 @@
+.gradle/
+.kotlin/
+.idea/
+build/
+node_modules/
+local.properties
+*.iml
+*.apk
+*.jks
+*.keystore
+*.p12
+.env*
+.dev.vars*
+.wrangler/
+wrangler.toml
+performance-check/

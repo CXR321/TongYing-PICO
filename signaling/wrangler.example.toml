@@ -1,0 +1,10 @@
+name = "tongying-rooms"
+main = "worker.mjs"
+compatibility_date = "2026-01-01"
+workers_dev = true
+preview_urls = false
+
+[[d1_databases]]
+binding = "DB"
+database_name = "tongying-room"
+database_id = "REPLACE_WITH_YOUR_D1_ID"
