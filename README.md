@@ -4,9 +4,9 @@
 
 和远方的朋友坐在同一片湖畔看电影。只需房主准备一份视频，两个人都能暂停、拖动进度，也可以各自调整曲幕、灯光和弹幕。
 
-**[下载同映 0.5.0 预览版 APK（约 40 MB）](https://github.com/CXR321/TongYing-PICO/releases/download/v0.5.0/TongYing-0.5.0-PICO.apk)**　·　[版本说明与 SHA-256](https://github.com/CXR321/TongYing-PICO/releases/tag/v0.5.0)
+**[下载同映 0.6.0 预览版 APK（约 45 MB）](https://github.com/CXR321/TongYing-PICO/releases/download/v0.6.0/TongYing-0.6.0-PICO.apk)**　·　[版本说明与 SHA-256](https://github.com/CXR321/TongYing-PICO/releases/tag/v0.6.0)
 
-面向 PICO Space Pro，arm64-v8a，需支持 PICO Spatial SDK 的系统。双方都请安装 0.5.0，旧版房间无法互通。仓库用于分发安装包和说明，GitHub 自动生成的 Source code 压缩包不含应用源码或 APK。
+面向 PICO Space Pro，arm64-v8a，需支持 PICO Spatial SDK 的系统。双方都请安装 0.6.0，使用数字房间码需要双方更新。仓库用于分发安装包和说明，GitHub 自动生成的 Source code 压缩包不含应用源码或 APK。
 
 ## 第一次使用
 
@@ -19,10 +19,13 @@
 
 | 场景 | 房主 | 访客 |
 | --- | --- | --- |
-| 同一路由器、已互通的虚拟局域网或可直达的公网 IPv6 | 点「创建房间」，确认当前方式，点「复制邀请」并私发。必要时点「换个连接方式」 | 在「加入朋友的房间」粘贴完整邀请，点「加入」 |
-| 不同网络、电脑热点或普通直连失败 | 点「WebRTC 打洞」，私发 TY5- 开头的邀请。收到对方应答后，粘贴到原页面并点「连接」 | 在首页粘贴邀请并加入，点「复制应答」，把 TY5R- 开头的应答发回房主，然后回到同映 |
+| 推荐先试房间码 | 点「创建房间」，私发 8 位数字，双方保持同映打开 | 在首页输入数字，点「加入房间」。3 分钟内完成配对 |
+| 同一路由器、已互通的虚拟局域网或可直达的公网 IPv6 | 点「其他连接方式」→「局域网 / IPv6 建房」，确认当前方式，点「复制邀请」并私发。必要时点「换个连接方式」 | 在「加入朋友的房间」粘贴完整邀请，点「加入房间」 |
+| 房间码服务不可达，仍想尝试异地直连 | 点「其他连接方式」→「手动 WebRTC 建房」，私发 TY5- 开头的邀请。收到对方应答后，粘贴到原页面并点「连接」 | 在首页粘贴邀请并加入，点「复制应答」，把 TY5R- 开头的应答发回房主，然后回到同映 |
 
-WebRTC 需要双方尽快完成交换，访客生成应答后等待约 90 秒。超时请重新建房。双方只有一方需要建房。
+数字房间码通过 Cloudflare 自动交换加密的 WebRTC 邀请与应答。服务会看到访问 IP 和请求时间。仅与可信朋友分享短码，知道短码的人可能抢先加入。房间服务不可达时可手动交换邀请。如果已完成交换但网络不允许直连，手动 WebRTC 也可能失败。
+
+手动 WebRTC 需要双方尽快完成交换，访客生成应答后等待约 90 秒。超时请重新建房。双方只有一方需要建房。
 
 ## 弹幕、网络与隐私
 
@@ -37,3 +40,5 @@ WebRTC 需要双方尽快完成交换，访客生成应答后等待约 90 秒。
 [提交问题](https://github.com/CXR321/TongYing-PICO/issues)，请注明双方版本、网络类型、建房方式、在哪一步卡住，以及视频封装和编码。请遮住地址、连接码及个人信息。
 
 本应用沿用 [HelloSpace 的 MIT 许可部分](LICENSE-MIT)，使用 [WebRTC Android SDK](https://github.com/webrtc-sdk/android)（[WebRTC 许可](LICENSE-WebRTC)）。
+
+本版也使用 AndroidX Media3 和 OkHttp，均按 [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0) 授权。
